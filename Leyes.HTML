@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Simulador Gravitacional NASA v3.0 - Chalupita Engine</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+        body {
+            background-color: #030306;
+            font-family: 'Courier New', Courier, monospace;
+            display: flex;
+            height: 100vh;
+            overflow: hidden;
+            color: #fff;
+        }
+        /* Contenedor Izquierdo: El Espacio */
+        #canvas-container {
+            flex: 1;
+            position: relative;
+            background: radial-gradient(circle at center, #0a0a14 0%, #010103 100%);
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        /* Guía de Vectores en el Canvas */
+        #leyenda-vectores {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            background: rgba(5, 5, 10, 0.85);
+            border: 1px solid #22c55e;
+            border-radius: 6px;
+            padding: 12px;
+            font-size: 11px;
+            line-height: 1.5;
+            pointer-events: none;
+        }
+        /* Contenedor Derecho: Menú y Pizarra de Fórmulas */
+        #sidebar {
+            width: 480px;
+            background-color: #04120a; 
+            border-left: 3px solid #22c55e;
+            padding: 15px;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            box-shadow: -5px 0 25px rgba(0,0,0,0.8);
+            overflow-y: auto;
+        }
+        h2 {
+            color: #22c55e;
+            font-size: 14px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            border-bottom: 1px dashed #22c55e;
+            padding-bottom: 3px;
+        }
+        select {
+            background-color: #082414;
+            color: #fff;
+            border: 1px solid #22c55e;
+            padding: 8px;
+            font-family: inherit;
+            font-size: 13px;
+            cursor: pointer;
+            outline: none;
+            border-radius: 4px;
+            width: 100%;
+        }
+        .controles-btn {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 5px;
+        }
+        button {
+            background-color: #0d381e;
+            color: #fff;
+            border: 1px solid #22c55e;
+            padding: 6px;
+            font-family: inherit;
+            font-size: 11px;
+            cursor: pointer;
+            border-radius: 4px;
+        }
+        button:hover { background-color: #16562f; }
+        #pizarra {
+            color: #a7f3d0;
+            font-size: 11.5px;
+            line-height: 1.42;
+            white-space: pre-wrap;
+        }
+        .resaltado { color: #34d399; font-weight: bold; }
+        .variable { color: #60a5fa; } 
+        .linea { color: #0d381e; }
+    </style>
+</head>
+<body>
+
+    <div id="canvas-container">
+        <canvas id="espacioCanvas"></canvas>
+        <div id="leyenda-vectores">
+            <span style="color:#22c55e; font-weight:bold; display:block; margin-bottom:5px;">GUÍA DE VECTORES</span>
+            <span style="color:#ff00ff;">➔ Vector Velocidad (V)</span><br>
+            <span style="color:#00ff00;">➔ Vector Fuerza Gravitatoria (Fg)</span>
+        </div>
+    </div>
+
+    <div id="sidebar">
+        <h2>Controles Orbitales</h2>
+        <div class="controles-btn">
+            <button onclick="cambiarZoom(1.5)">Zoom +</button>
+            <button onclick="cambiarZoom(0.6)">Zoom -</button>
+            <button onclick="cambiarTiempo(2)">Tiempo ×2</button>
+            <button onclick="cambiarTiempo(0.5)">Tiempo /2</button>
+        </div>
+
+        <h2>Seleccionar Astro (Orden NASA)</h2>
+        <select id="selector-cuerpo"></select>
+
+        <h2>Pizarra Matemática (Desglose de Ecuaciones)</h2>
+        <div id="pizarra">Iniciando sistemas vectoriales...</div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('espacioCanvas');
+        const ctx = canvas.getContext('2d');
+        const selector = document.getElementById('selector-cuerpo');
+        const pizarra = document.getElementById('pizarra');
+
+        function ajustarCanvas() {
+            canvas.width = canvas.parentElement.clientWidth;
+            canvas.height = canvas.parentElement.clientHeight;
+        }
+        window.addEventListener('resize', ajustarCanvas);
+        ajustarCanvas();
+
+        const G = 6.67430e-11;
+        const UA = 1.496e11; 
+        
+        let ESCALA = 220 / UA; 
+        let dt = 12 * 3600;    
+
+        function cambiarZoom(factor) { ESCALA *= factor; }
+        function cambiarTiempo(factor) { dt *= factor; }
+
+        class CuerpoGravitacional {
+            constructor(nombre, ordenNASA, masa, x, y, vx, vy, colorBase, colorAtmosfera, radioRender, tieneAnillos = false) {
+                this.nombre = nombre;
+                this.ordenNASA = ordenNASA;
+                this.masa = masa;
+                this.x = x;
+                this.y = y;
+                this.vx = vx;
+                this.vy = vy;
+                this.ax = 0;
+                this.ay = 0;
+                this.colorBase = colorBase;
+                this.colorAtmosfera = colorAtmosfera;
+                this.radioRender = radioRender;
+                this.tieneAnillos = tieneAnillos;
+                this.historial = [];
+            }
+
+            calcularFuerza(otro) {
+                let dx = otro.x - this.x;
+                let dy = otro.y - this.y;
+                let distancia = Math.sqrt(dx*dx + dy*dy);
+                if (distancia === 0) return { fx: 0, fy: 0, distancia: 0, dx: 0, dy: 0 };
+                let fuerza = (G * this.masa * otro.masa) / (distancia * distancia);
+                return { fx: (fuerza * dx) / distancia, fy: (fuerza * dy) / distancia, distancia, dx, dy };
+            }
+
+            actualizarFisica(todosLosCuerpos) {
+                this.ax = 0;
+                this.ay = 0;
+                for (let cuerpo of todosLosCuerpos) {
+                    if (cuerpo !== this) {
+                        let { fx, fy } = this.calcularFuerza(cuerpo);
+                        this.ax += fx / this.masa;
+                        this.ay += fy / this.masa;
+                    }
+                }
+                this.vx += this.ax * dt;
+                this.vy += this.ay * dt;
+                this.x += this.vx * dt;
+                this.y += this.vy * dt;
+
+                this.historial.push({ x: this.x, y: this.y });
+                if (this.historial.length > 400) this.historial.shift();
+            }
+
+            dibujar(cx, cy, esSeleccionado, fx_total, fy_total) {
+                let px = this.x * ESCALA + cx;
+                let py = this.y * ESCALA + cy;
+
+                // 1. DIBUJAR TRAYECTORIA
+                if (this.historial.length > 1) {
+                    ctx.beginPath();
+                    ctx.strokeStyle = this.colorBase + "18"; 
+                    ctx.lineWidth = 1.5;
+                    ctx.moveTo(this.historial[0].x * ESCALA + cx, this.historial[0].y * ESCALA + cy);
+                    for (let i = 1; i < this.historial.length; i++) {
+                        ctx.lineTo(this.historial[i].x * ESCALA + cx, this.historial[i].y * ESCALA + cy);
+                    }
+                    ctx.stroke();
+                }
+
+                // 2. EFECTO PLANETA ESTÉTICO (Gradientes radiales y atmósfera)
+                ctx.save();
+                let gradiente = ctx.createRadialGradient(px - this.radioRender/3, py - this.radioRender/3, this.radioRender * 0.1, px, py, this.radioRender);
+                gradiente.addColorStop(0, this.colorAtmosfera);
+                gradiente.addColorStop(0.8, this.colorBase);
+                gradiente.addColorStop(1, '#000000'); // Sombra esférica espacial
+
+                // Resplandor de selección ("Glow Aura")
+                if (esSeleccionado) {
+                    ctx.shadowBlur = 18;
+                    ctx.shadowColor = "#eab308";
+                } else {
+                    ctx.shadowBlur = 4;
+                    ctx.shadowColor = this.colorAtmosfera;
+                }
+
+                // Dibujar el cuerpo esférico
+                ctx.beginPath();
+                ctx.arc(px, py, this.radioRender, 0, 2 * Math.PI);
+                ctx.fillStyle = gradiente;
+                ctx.fill();
+                ctx.restore();
+
+                // Dibujar Anillos Estilizados (Caso Saturno / Urano)
+                if (this.tieneAnillos) {
+                    ctx.save();
+                    ctx.translate(px, py);
+                    ctx.rotate(-0.2); // Inclinación del anillo
+                    ctx.beginPath();
+                    ctx.ellipse(0, 0, this.radioRender * 1.8, this.radioRender * 0.4, 0, 0, 2 * Math.PI);
+                    ctx.strokeStyle = this.colorAtmosfera + "77";
+                    ctx.lineWidth = 3;
+                    ctx.stroke();
+                    ctx.restore();
+                }
+
+                // Texto con el nombre flotando abajo del planeta
+                ctx.fillStyle = "rgba(255,255,255,0.7)";
+                ctx.font = "10px Courier New";
+                ctx.fillText(this.nombre, px + this.radioRender + 4, py + 4);
+
+                // 3. RENDERIZADO DE VECTORES DINÁMICOS (SOLO SI ESTÁ SELECCIONADO)
+                if (esSeleccionado) {
+                    // Vector Fuerza Gravitacional (Verde) -> Apunta al centro atractor
+                    let Fg_modulo = Math.sqrt(fx_total*fx_total + fy_total*fy_total);
+                    if (Fg_modulo > 0) {
+                        let longitudFuerza = 60; // Longitud fija visual para la flecha
+                        let v_fx = (fx_total / Fg_modulo) * longitudFuerza;
+                        let v_fy = (fy_total / Fg_modulo) * longitudFuerza;
+                        this.dibujarFlecha(px, py, px + v_fx, py + v_fy, "#00ff00", 2);
+                    }
+
+                    // Vector Velocidad Tangencial (Magenta) -> Apunta hacia la dirección del movimiento
+                    let Vel_modulo = Math.sqrt(this.vx*this.vx + this.vy*this.vy);
+                    if (Vel_modulo > 0) {
+                        let longitudVel = 60;
+                        let v_vx = (this.vx / Vel_modulo) * longitudVel;
+                        let v_vy = (this.vy / Vel_modulo) * longitudVel;
+                        this.dibujarFlecha(px, py, px + v_vx, py + v_vy, "#ff00ff", 2);
+                    }
+                }
+            }
+
+            // Función auxiliar para dibujar flechas vectoriales limpias
+            dibujarFlecha(fromx, fromy, tox, toy, color, ancho) {
+                let headlen = 8; // Tamaño de la punta de la flecha
+                let angle = Math.atan2(toy - fromy, tox - fromx);
+                ctx.strokeStyle = color;
+                ctx.fillStyle = color;
+                ctx.lineWidth = ancho;
+
+                ctx.beginPath();
+                ctx.moveTo(fromx, fromy);
+                ctx.lineTo(tox, toy);
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.moveTo(tox, toy);
+                ctx.lineTo(tox - headlen * Math.cos(angle - Math.PI / 6), toy - headlen * Math.sin(angle - Math.PI / 6));
+                ctx.lineTo(tox - headlen * Math.cos(angle + Math.PI / 6), toy - headlen * Math.sin(angle + Math.PI / 6));
+                ctx.closePath();
+                ctx.fill();
+            }
+        }
+
+        // --- SISTEMA SOLAR EN ORDEN DE LA NASA CON NUEVOS PARÁMETROS ESTÉTICOS ---
+        const cuerpos = [
+            new CuerpoGravitacional("Sol", "0. Estrella Central", 1.989e30, 0, 0, 0, 0, "#d97706", "#fef08a", 16),
+            new CuerpoGravitacional("Mercurio", "1. Planeta Interior", 3.301e23, 0.387 * UA, 0, 0, 47400, "#6b7280", "#9ca3af", 4),
+            new CuerpoGravitacional("Venus", "2. Planeta Interior", 4.867e24, 0.723 * UA, 0, 0, 35020, "#b45309", "#fcd34d", 6),
+            new CuerpoGravitacional("Tierra", "3. Planeta Interior", 5.972e24, 1.000 * UA, 0, 0, 29780, "#1d4ed8", "#60a5fa", 6),
+            new CuerpoGravitacional("Luna", "3a. Satélite Terrestre", 7.342e22, (1.000 * UA) + 3.844e8, 0, 0, 29780 + 1022, "#4b5563", "#ffffff", 2.5),
+            new CuerpoGravitacional("Marte", "4. Planeta Interior", 6.390e23, 1.524 * UA, 0, 0, 24070, "#991b1b", "#f87171", 5),
+            new CuerpoGravitacional("Ceres", "5. Planeta Enano", 9.39e20, 2.77 * UA, 0, 0, 17900, "#374151", "#6b7280", 3),
+            new CuerpoGravitacional("Júpiter", "6. Gigante Gaseoso", 1.898e27, 5.203 * UA, 0, 0, 13070, "#c2410c", "#fdba74", 11),
+            new CuerpoGravitacional("Saturno", "7. Gigante Gaseoso", 5.683e26, 9.582 * UA, 0, 0, 9680, "#854d0e", "#fde047", 9, true),
+            new CuerpoGravitacional("Urano", "8. Gigante Helado", 8.681e25, 19.201 * UA, 0, 0, 6800, "#0e7490", "#67e8f9", 8, true),
+            new CuerpoGravitacional("Neptuno", "9. Gigante Helado", 1.024e26, 30.047 * UA, 0, 0, 5430, "#1e3a8a", "#3b82f6", 8),
+            new CuerpoGravitacional("Plutón", "10. Planeta Enano", 1.303e22, 39.481 * UA, 0, 0, 4740, "#78350f", "#a16207", 3),
+            new CuerpoGravitacional("Cometa Halley", "11. Cuerpo Menor", 2.2e14, 0.586 * UA, 0.5 * UA, -24000, 14000, "#047857", "#34d399", 2.5)
+        ];
+
+        let cuerpoSeleccionado = cuerpos[3]; // Tierra por defecto
+
+        cuerpos.forEach(c => {
+            let opt = document.createElement('option');
+            opt.value = c.nombre;
+            opt.innerText = `${c.ordenNASA} -> ${c.nombre}`;
+            if(c === cuerpoSeleccionado) opt.selected = true;
+            selector.appendChild(opt);
+        });
+
+        selector.addEventListener('change', (e) => {
+            cuerpoSeleccionado = cuerpos.find(c => c.nombre === e.target.value);
+        });
+
+        // --- LOOP DE RENDERING ---
+        function simular() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            let centroX = canvas.width / 2;
+            let centroY = canvas.height / 2;
+
+            cuerpos.forEach(c => c.actualizarFisica(cuerpos));
+
+            // Calcular fuerzas del cuerpo actual respecto a su centro primario para alimentar el render de vectores
+            let centroAtraccion = (cuerpoSeleccionado.nombre === "Luna") ? cuerpos[3] : cuerpos[0];
+            let fuerzaEstructura = cuerpoSeleccionado.calcularFuerza(centroAtraccion);
+
+            // Dibujar todos los astros pasándole los datos de selección
+            cuerpos.forEach(c => {
+                let esSel = (c === cuerpoSeleccionado);
+                c.dibujar(centroX, centroY, esSel, fuerzaEstructura.fx, fuerzaEstructura.fy);
+            });
+
+            // Actualizar Pizarra Numérica Lateral
+            let Fg = Math.sqrt(fuerzaEstructura.fx*fuerzaEstructura.fx + fuerzaEstructura.fy*fuerzaEstructura.fy);
+            let v_modulo = Math.sqrt(cuerpoSeleccionado.vx*cuerpoSeleccionado.vx + cuerpoSeleccionado.vy*cuerpoSeleccionado.vy);
+            let a_modulo = Math.sqrt(cuerpoSeleccionado.ax*cuerpoSeleccionado.ax + cuerpoSeleccionado.ay*cuerpoSeleccionado.ay);
+
+            pizarra.innerHTML = 
+`<span class="resaltado">ASTRO EVALUADO:</span> ${cuerpoSeleccionado.nombre}
+<span class="variable">Masa (m1):</span> ${cuerpoSeleccionado.masa.toExponential(4)} kg
+<span class="variable">Atracción Primaria (m2):</span> ${centroAtraccion.nombre}
+
+<span class="linea">================================================</span>
+<span class="resaltado">1. LEY DE GRAVITACIÓN UNIVERSAL (VECTORES)</span>
+<span class="variable">Fórmula:</span> Fg = (G × m1 × m2) / r²
+
+<span class="variable">Módulos Calculados:</span>
+  r  = ${fuerzaEstructura.distancia.toExponential(4)} m (${(fuerzaEstructura.distancia / UA).toFixed(3)} UA)
+  <span class="resaltado" style="color:#00ff00;">Fg = ${Fg.toExponential(5)} N  (Verde en pantalla)</span>
+
+<span class="variable">Componentes en Componentes I, J:</span>
+  Fx = <span class="resaltado">${fuerzaEstructura.fx.toExponential(4)} N</span>
+  Fy = <span class="resaltado">${fuerzaEstructura.fy.toExponential(4)} N</span>
+
+<span class="linea">================================================</span>
+<span class="resaltado">2. SEGUNDA LEY DE NEWTON (ACELERACIÓN)</span>
+  ax = Fx / m1 = ${cuerpoSeleccionado.ax.toFixed(6)} m/s²
+  ay = Fy / m1 = ${cuerpoSeleccionado.ay.toFixed(6)} m/s²
+  |a| = ${a_modulo.toFixed(6)} m/s²
+
+<span class="linea">================================================</span>
+<span class="resaltado">3. CINEMÁTICA Y MOVIMIENTO (MANGENTA)</span>
+  vx = ${cuerpoSeleccionado.vx.toFixed(1)} m/s
+  vy = ${cuerpoSeleccionado.vy.toFixed(1)} m/s
+  <span class="resaltado" style="color:#ff00ff;">Velocidad Tangencial: ${(v_modulo / 1000).toFixed(2)} km/s</span>
+
+<span class="linea">================================================</span>
+<span class="resaltado">4. CONFIGURACIÓN DEL ENGINE</span>
+  Δt (Paso del tiempo) = ${(dt / 3600).toFixed(1)} horas/f
+  Escala Visual: 1 UA = ${Math.round(ESCALA * UA)} píxeles`;
+
+            requestAnimationFrame(simular);
+        }
+
+        simular();
+    </script>
+</body>
+</html>
