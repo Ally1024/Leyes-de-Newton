@@ -155,11 +155,11 @@ CENTRO_X = ANCHO_CANVAS // 2
 CENTRO_Y = ALTO // 2
 
 cuerpos = obtenerCuerposIniciales()
-cuerpoSeleccionado = None
+cuerpoSeleccionado = cuerpos[3] # Por defecto inicia enfocando la Tierra
 
 ESCALA = 180 / CuerpoGravitacional.UA
 dt = 24 * 3600
-animacionActiva = False
+animacionActiva = True
 detalleFormula = 0
 mensajeAlerta = ""
 tiempoAlerta = 0
@@ -185,7 +185,6 @@ fuente_pizarra = pygame.font.SysFont(["Arial", "Segoe UI", "sans-serif"], 14)
 fuente_titulo = pygame.font.SysFont(["Arial", "Segoe UI", "sans-serif"], 15, bold=True)
 fuente_hud = pygame.font.SysFont(["Arial", "Segoe UI", "sans-serif"], 13)
 
-# Ajuste sutil de las coordenadas para acomodar los nuevos datos de masa
 rect_box1 = pygame.Rect(X_SIDEBAR, 395, 510, 135)
 rect_box2 = pygame.Rect(X_SIDEBAR, 542, 510, 135)
 rect_box3 = pygame.Rect(X_SIDEBAR, 689, 510, 135)
@@ -243,17 +242,18 @@ while ejecutando:
                     mensajeAlerta = "Seleccione primero un astro."
                     tiempoAlerta = 3.0
             if evento.ui_element == btn_pause: animacionActiva = False
+            
+            # --- SECCIÓN CORREGIDA DEL BOTÓN REINICIAR ---
             if evento.ui_element == btn_reset:
                 cuerpos = obtenerCuerposIniciales()
-                cuerpoSeleccionado = None
+                cuerpoSeleccionado = cuerpos[3]  # Vuelve a enfocar la Tierra por defecto
                 ESCALA = 180 / CuerpoGravitacional.UA
                 dt = 24 * 3600
                 detalleFormula = 0
-                animacionActiva = False
+                animacionActiva = True
                 mensajeAlerta = ""
                 pan_x = 0
                 pan_y = 0
-                selector.slider_v_to_top_and_update()
 
         if evento.type == pygame_gui.UI_SELECTION_LIST_NEW_SELECTION:
             if evento.ui_element == selector:
@@ -312,7 +312,7 @@ while ejecutando:
     
     if mensajeAlerta != "":
         fuente_alerta = pygame.font.SysFont(["Arial", "Segoe UI", "sans-serif"], 14, bold=True)
-        ventana.blit(fuerta_alerta.render(mensajeAlerta, True, (239, 68, 68)), (X_SIDEBAR + 10, y_offset_pizarra))
+        ventana.blit(fuente_alerta.render(mensajeAlerta, True, (239, 68, 68)), (X_SIDEBAR + 10, y_offset_pizarra))
         y_offset_pizarra += 25
 
     if cuerpoSeleccionado is None:
@@ -328,7 +328,6 @@ while ejecutando:
 
         ventana.blit(fuente_titulo.render(f"TELEMETRÍA: {cuerpoSeleccionado.nombre.upper()}", True, (255, 255, 255)), (X_SIDEBAR + 10, y_offset_pizarra))
         
-        # Nuevas líneas de datos solicitadas (Masa del Astro y Masa del Sol)
         ventana.blit(fuente_pizarra.render(f" Masa de {cuerpoSeleccionado.nombre}: {cuerpoSeleccionado.masa:.2e} kg", True, (253, 186, 116)), (X_SIDEBAR + 10, y_offset_pizarra + 22))
         ventana.blit(fuente_pizarra.render(f" Masa del Sol (Constante): {CuerpoGravitacional.M_SOL:.2e} kg", True, (254, 240, 138)), (X_SIDEBAR + 10, y_offset_pizarra + 42))
         
