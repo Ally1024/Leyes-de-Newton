@@ -4,11 +4,13 @@ import pygame_gui
 import sys
 
 class CuerpoGravitacional:
-    G = 6.67430e-11
-    UA = 1.496e11
-    M_SOL = 1.989e30
+    # las meras Constantes
+    G = 6.67430e-11      
+    UA = 1.496e11         
+    M_SOL = 1.989e30     
 
     def __init__(self, nombre, orden_nasa, masa, x, y, vx, vy, color_atmosfera, radio_render):
+        # Propiedades de identidad y físicas
         self.nombre = nombre
         self.orden_nasa = orden_nasa
         self.masa = masa
@@ -16,14 +18,18 @@ class CuerpoGravitacional:
         self.y = y
         self.vx = vx
         self.vy = vy
-        self.ax = 0
-        self.ay = 0
+        self.ax = 0       
+        self.ay = 0      
+        
+        # Propiedades visuales
         self.color_atmosfera = color_atmosfera
         self.radio_render = radio_render
-        self.historial = []
+        self.historial = [] # Almacena posiciones pasadas para dibujar la órbita
         
+        # Radio medio para Kepler (asumiendo órbita casi circular)
         self.a_kepler = math.sqrt(x**2 + y**2)
         
+        # Telemetría para calcular períodos orbitales
         self.tiempoTranscurrido = 0
         self.anguloInicial = math.atan2(y, x)
         self.anguloAcumulado = 0
@@ -32,35 +38,49 @@ class CuerpoGravitacional:
         self.reporteTiempo = []
 
     def calcularPeriodoTeorico(self):
+        # 3ra Ley de Kepler: T = 2 * pi * sqrt(r^3 / GM)
         if self.nombre == "Sol": return 0
         if self.nombre == "Luna":
+            # Período respecto a la Tierra
             return 2 * math.pi * math.sqrt(((0.00257 * self.UA)**3) / (self.G * 5.972e24))
+        # Período respecto al Sol
         return 2 * math.pi * math.sqrt((self.a_kepler**3) / (self.G * self.M_SOL))
 
     def calcular_fuerza(self, otro):
+        # Ley de Gravitación Universal de Newton: F = G * (m1 * m2) / r^2
         dx = otro.x - self.x
         dy = otro.y - self.y
         distancia = math.sqrt(dx**2 + dy**2)
         if distancia == 0: return 0, 0, 0
+        
         fuerza = (self.G * self.masa * otro.masa) / (distancia**2)
+        # Descomposición vectorial de la fuerza
         return (fuerza * dx) / distancia, (fuerza * dy) / distancia, distancia
 
     def actualizar_fisica(self, otros_cuerpos, dt, animacionCorriendo):
         if not animacionCorriendo or self.orbitaCompletada: return
         self.ax = 0
         self.ay = 0
+        
+        # Sumatoria de fuerzas de todos los otros cuerpos
         for cuerpo in otros_cuerpos:
             if cuerpo != self:
                 fx, fy, _ = self.calcular_fuerza(cuerpo)
+                # Segunda Ley de Newton: a = F / m
                 self.ax += fx / self.masa
                 self.ay += fy / self.masa
+                
+        # Integración de Euler (actualizar velocidad y posición)
         self.vx += self.ax * dt
         self.vy += self.ay * dt
         self.x += self.vx * dt
         self.y += self.vy * dt
+        
+        # Guardar historial para el rastro de la órbita (límite de 500 puntos)
         self.historial.append((self.x, self.y))
         if len(self.historial) > 500: self.historial.pop(0)
 
+        # Lógica para detectar si se completó un "año" (revolución completa)
         if self.nombre != "Sol":
             self.tiempoTranscurrido += dt
             if self.nombre == "Luna":
@@ -72,19 +92,23 @@ class CuerpoGravitacional:
             diff = anguloActual - self.anguloAnterior
             if diff < -math.pi: diff += 2 * math.pi
             if diff > math.pi: diff -= 2 * math.pi
+            
             self.anguloAcumulado += diff
             self.anguloAnterior = anguloActual
+            
             if abs(self.anguloAcumulado) >= 2 * math.pi:
                 self.orbitaCompletada = True
                 self.formatearTiempoOrbitas()
 
     def formatearTiempoOrbitas(self):
+        # Convierte segundos de simulación a días, horas, minutos y segundos
         sTotal = self.tiempoTranscurrido
         dias = int(sTotal // (3600 * 24))
         sTotal %= (3600 * 24)
         horas = int(sTotal // 3600)
         sTotal %= 3600; minutos = int(sTotal // 60)
         segundos = int(sTotal % 60)
+        
         tTeorico = self.calcularPeriodoTeorico()
         diasT = int(tTeorico // (3600 * 24))
         self.reporteTiempo = [
@@ -95,17 +119,24 @@ class CuerpoGravitacional:
         ]
 
     def dibujar(self, ventana, escala, cx, cy, pan_x, pan_y, es_seleccionado, fx_total, fy_total):
+        # Transformar coordenadas de simulación a píxeles de pantalla
         px = int(self.x * escala + cx + pan_x)
         py = int(self.y * escala + cy + pan_y)
+        
+        # Dibujar rastro orbital
         if len(self.historial) > 1:
             puntos = [(int(hx * escala + cx + pan_x), int(hy * escala + cy + pan_y)) for hx, hy in self.historial]
             pygame.draw.lines(ventana, (25, 25, 45, 120), False, puntos, 1)
+            
+        # Dibuja el mero mero planet
         pygame.draw.circle(ventana, self.color_atmosfera, (px, py), self.radio_render)
         if es_seleccionado: pygame.draw.circle(ventana, (234, 179, 8), (px, py), self.radio_render + 4, 1)
         
+        # eiquetas
         fuente_nombre = pygame.font.SysFont(["Arial", "Segoe UI", "sans-serif"], 12)
         ventana.blit(fuente_nombre.render(self.nombre, True, (228, 228, 231)), (px + self.radio_render + 5, py - 6))
 
+        # Dibuja los vectores de fuerza y velocidad si el planeta está seleccionado
         if es_seleccionado:
             mag_linea = 70
             fg_mod = math.sqrt(fx_total**2 + fy_total**2)
@@ -114,6 +145,7 @@ class CuerpoGravitacional:
             if vel_mod > 0: self.dibujar_flecha(ventana, px, py, px + (self.vx / vel_mod) * mag_linea, py + (self.vy / vel_mod) * mag_linea, (255, 0, 255))
 
     def dibujar_flecha(self, ventana, fx, fy, tx, ty, color):
+        # Función auxiliar para dibujar la punta de la flecha de los vectores
         pygame.draw.line(ventana, color, (int(fx), int(fy)), (int(tx), int(ty)), 2)
         angulo = math.atan2(ty - fy, tx - fx)
         px1 = tx - 8 * math.cos(angulo - math.pi / 6)
@@ -123,6 +155,7 @@ class CuerpoGravitacional:
         pygame.draw.polygon(ventana, color, [(int(tx), int(ty)), (int(px1), int(py1)), (int(px2), int(py2))])
 
 def obtenerCuerposIniciales():
+    # Inicialización de las condiciones reales del sistema solar (escala en metros y m/s)
     tierra_x = 1.000 * CuerpoGravitacional.UA
     tierra_vy = 29780
     distancia_luna_tierra = 0.00257 * CuerpoGravitacional.UA 
@@ -141,6 +174,7 @@ def obtenerCuerposIniciales():
         CuerpoGravitacional("Neptuno", "8. Planeta", 1.024e26, 30.069 * CuerpoGravitacional.UA, 0, 0, 5430, (99, 102, 241), 9)
     ]
 
+# Configuración inicial de Pygame y la ventana UI
 pygame.init()
 info = pygame.display.Info()
 ANCHO, ALTO = info.current_w, info.current_h
@@ -149,26 +183,29 @@ pygame.display.set_caption("NASA Gravitacional v4.3")
 reloj = pygame.time.Clock()
 manager = pygame_gui.UIManager((ANCHO, ALTO))
 
+# Áreas de  pantalla (Lienzo izquierdo para simulación, Barra lateral derecha para controles)
 ANCHO_CANVAS = int(ANCHO * 0.62)
 X_SIDEBAR = ANCHO_CANVAS + 20
 CENTRO_X = ANCHO_CANVAS // 2
 CENTRO_Y = ALTO // 2
 
 cuerpos = obtenerCuerposIniciales()
-cuerpoSeleccionado = cuerpos[3] # Por defecto inicia enfocando la Tierra
+cuerpoSeleccionado = cuerpos[3] 
 
-ESCALA = 180 / CuerpoGravitacional.UA
-dt = 24 * 3600
+ESCALA = 180 / CuerpoGravitacional.UA 
+dt = 24 * 3600 # 1 día de simulación por frame por defecto
 animacionActiva = True
 detalleFormula = 0
 mensajeAlerta = ""
 tiempoAlerta = 0
 
+# Variables pa arrastrar la cámara (paneo)
 pan_x = 0
 pan_y = 0
 arrastrando_camara = False
 ultima_pos_mouse = (0, 0)
 
+# boton zoom, tiempo y espacio 
 btn_zoomin = pygame_gui.elements.UIButton(relative_rect=pygame.Rect((X_SIDEBAR, 45), (110, 35)), text='Zoom +', manager=manager)
 btn_zoomout = pygame_gui.elements.UIButton(relative_rect=pygame.Rect((X_SIDEBAR + 120, 45), (110, 35)), text='Zoom -', manager=manager)
 btn_timein = pygame_gui.elements.UIButton(relative_rect=pygame.Rect((X_SIDEBAR + 240, 45), (120, 35)), text='Tiempo x2', manager=manager)
@@ -178,32 +215,39 @@ btn_play = pygame_gui.elements.UIButton(relative_rect=pygame.Rect((X_SIDEBAR, 95
 btn_pause = pygame_gui.elements.UIButton(relative_rect=pygame.Rect((X_SIDEBAR + 160, 95), (150, 35)), text='Pausar', manager=manager)
 btn_reset = pygame_gui.elements.UIButton(relative_rect=pygame.Rect((X_SIDEBAR + 320, 95), (170, 35)), text='Reiniciar', manager=manager)
 
+# Selector de planetas
 lista_nombres = [f"{c.orden_nasa} - {c.nombre}" for c in cuerpos]
 selector = pygame_gui.elements.UISelectionList(relative_rect=pygame.Rect((X_SIDEBAR, 170), (490, 110)), item_list=lista_nombres, manager=manager)
 
+# Configuración de tipografías
 fuente_pizarra = pygame.font.SysFont(["Arial", "Segoe UI", "sans-serif"], 14)
 fuente_titulo = pygame.font.SysFont(["Arial", "Segoe UI", "sans-serif"], 15, bold=True)
 fuente_hud = pygame.font.SysFont(["Arial", "Segoe UI", "sans-serif"], 13)
 
+# Cajas de fórmulas en la barra lateral
 rect_box1 = pygame.Rect(X_SIDEBAR, 395, 510, 135)
 rect_box2 = pygame.Rect(X_SIDEBAR, 542, 510, 135)
 rect_box3 = pygame.Rect(X_SIDEBAR, 689, 510, 135)
 
 ejecutando = True
 
+# BUCLE PRINCIPAL DE LA SIMULACIÓN
 while ejecutando:
     time_delta = reloj.tick(60) / 1000.0
     ventana.fill((5, 5, 10)) 
 
+    
     if tiempoAlerta > 0:
         tiempoAlerta -= time_delta
         if tiempoAlerta <= 0:
             mensajeAlerta = ""
 
+    # GESTIÓN DE EVENTOS
     for evento in pygame.event.get():
         if evento.type == pygame.QUIT: ejecutando = False
         if evento.type == pygame.KEYDOWN and evento.key == pygame.K_ESCAPE: ejecutando = False
             
+       
         if evento.type == pygame.MOUSEBUTTONDOWN:
             if evento.button == 1:
                 pos_mouse = evento.pos
@@ -211,14 +255,14 @@ while ejecutando:
                     arrastrando_camara = True
                     ultima_pos_mouse = pos_mouse
                 else:
+                   
                     if cuerpoSeleccionado is not None:
                         if rect_box1.collidepoint(pos_mouse): detalleFormula = 1 if detalleFormula != 1 else 0
                         elif rect_box2.collidepoint(pos_mouse): detalleFormula = 2 if detalleFormula != 2 else 0
                         elif rect_box3.collidepoint(pos_mouse) and cuerpoSeleccionado.nombre != "Sol": detalleFormula = 3 if detalleFormula != 3 else 0
 
         if evento.type == pygame.MOUSEBUTTONUP:
-            if evento.button == 1:
-                arrastrando_camara = False
+            if evento.button == 1: arrastrando_camara = False
 
         if evento.type == pygame.MOUSEMOTION:
             if arrastrando_camara:
@@ -229,6 +273,7 @@ while ejecutando:
                 pan_y += dy
                 ultima_pos_mouse = pos_mouse
 
+     
         if evento.type == pygame_gui.UI_BUTTON_PRESSED:
             if evento.ui_element == btn_zoomin: ESCALA *= 1.5
             if evento.ui_element == btn_zoomout: ESCALA *= 0.6
@@ -242,11 +287,9 @@ while ejecutando:
                     mensajeAlerta = "Seleccione primero un astro."
                     tiempoAlerta = 3.0
             if evento.ui_element == btn_pause: animacionActiva = False
-            
-            # --- SECCIÓN CORREGIDA DEL BOTÓN REINICIAR ---
             if evento.ui_element == btn_reset:
                 cuerpos = obtenerCuerposIniciales()
-                cuerpoSeleccionado = cuerpos[3]  # Vuelve a enfocar la Tierra por defecto
+                cuerpoSeleccionado = cuerpos[3] 
                 ESCALA = 180 / CuerpoGravitacional.UA
                 dt = 24 * 3600
                 detalleFormula = 0
@@ -255,28 +298,33 @@ while ejecutando:
                 pan_x = 0
                 pan_y = 0
 
+       
         if evento.type == pygame_gui.UI_SELECTION_LIST_NEW_SELECTION:
             if evento.ui_element == selector:
                 nombre_limpio = evento.text.split(" - ")[1]
                 nombre_anterior = cuerpoSeleccionado.nombre if cuerpoSeleccionado is not None else None
-                
                 if nombre_anterior != nombre_limpio:
                     cuerpoSeleccionado = next(c for c in cuerpos if c.nombre == nombre_limpio)
                     detalleFormula = 0
 
         manager.process_events(evento)
 
+    # ACTUALIZACIÓN FÍSICA
     if animacionActiva:
         for c in cuerpos:
             c.actualizar_fisica(cuerpos, dt, animacionActiva)
+            # Pausar automáticamente si el cuerpo completó una órbita
             if cuerpoSeleccionado is not None and c == cuerpoSeleccionado and c.orbitaCompletada: 
                 animacionActiva = False
 
     manager.update(time_delta)
 
+    # DIBUJADO (RENDERIZADO)
+   
     for r_guia in [50, 100, 160, 220, 290, 370, 440, 520]: 
         pygame.draw.circle(ventana, (16, 16, 26), (CENTRO_X + pan_x, CENTRO_Y + pan_y), r_guia, 1)
     
+    # Calcular fuerzas del cuerpo seleccionado para los vectores
     fx_t, fy_t, dist_t = 0, 0, 0
     if cuerpoSeleccionado is not None:
         if cuerpoSeleccionado.nombre == "Luna":
@@ -285,14 +333,17 @@ while ejecutando:
             centroAtractor = cuerpos[0]
         fx_t, fy_t, dist_t = cuerpoSeleccionado.calcular_fuerza(centroAtractor)
 
+    
     for c in cuerpos: 
         c.dibujar(ventana, ESCALA, CENTRO_X, CENTRO_Y, pan_x, pan_y, (c == cuerpoSeleccionado), fx_t, fy_t)
 
+    # Leyendas HUD del lienzo inferior izquierdo
     pygame.draw.rect(ventana, (4, 4, 8, 240), (20, ALTO - 95, 330, 75))
     pygame.draw.rect(ventana, (34, 211, 238), (20, ALTO - 95, 330, 75), 1)
     ventana.blit(fuente_hud.render("V1. Vector Fuerza Gravitatoria (Fg)", True, (34, 197, 94)), (32, ALTO - 83))
     ventana.blit(fuente_hud.render("V2. Vector Dirección Velocidad (v)", True, (232, 121, 249)), (32, ALTO - 63))
 
+    # INTERFAZ LATERAL (Sidebar)
     pygame.draw.line(ventana, (34, 211, 238), (ANCHO_CANVAS, 0), (ANCHO_CANVAS, ALTO), 2)
     ventana.blit(fuente_titulo.render("CONTROLES DE LA SIMULACIÓN", True, (34, 211, 238)), (X_SIDEBAR, 15))
     pygame.draw.line(ventana, (34, 211, 238), (X_SIDEBAR, 33), (ANCHO - 20, 33), 1)
@@ -318,6 +369,7 @@ while ejecutando:
     if cuerpoSeleccionado is None:
         ventana.blit(fuente_titulo.render("Seleccione un astro para comenzar.", True, (161, 161, 170)), (X_SIDEBAR + 10, y_offset_pizarra))
     else:
+        # Rendimiento de órbita (Si ya completó 1 revolución)
         if cuerpoSeleccionado.orbitaCompletada:
             pygame.draw.rect(ventana, (20, 10, 30), (X_SIDEBAR + 10, y_offset_pizarra, ANCHO - X_SIDEBAR - 40, 85))
             pygame.draw.rect(ventana, (232, 121, 249), (X_SIDEBAR + 10, y_offset_pizarra, ANCHO - X_SIDEBAR - 40, 85), 1)
@@ -326,8 +378,8 @@ while ejecutando:
                 ventana.blit(fuente_pizarra.render(rep, True, color_rep), (X_SIDEBAR + 20, y_offset_pizarra + 5 + (idx * 18)))
             y_offset_pizarra += 95
 
+    
         ventana.blit(fuente_titulo.render(f"TELEMETRÍA: {cuerpoSeleccionado.nombre.upper()}", True, (255, 255, 255)), (X_SIDEBAR + 10, y_offset_pizarra))
-        
         ventana.blit(fuente_pizarra.render(f" Masa de {cuerpoSeleccionado.nombre}: {cuerpoSeleccionado.masa:.2e} kg", True, (253, 186, 116)), (X_SIDEBAR + 10, y_offset_pizarra + 22))
         ventana.blit(fuente_pizarra.render(f" Masa del Sol (Constante): {CuerpoGravitacional.M_SOL:.2e} kg", True, (254, 240, 138)), (X_SIDEBAR + 10, y_offset_pizarra + 42))
         
@@ -336,7 +388,7 @@ while ejecutando:
         a_mod = math.sqrt(cuerpoSeleccionado.ax**2 + cuerpoSeleccionado.ay**2)
         tTeoricoS = cuerpoSeleccionado.calcularPeriodoTeorico()
 
-        # PIZARRA 1: GRAVITACIÓN
+        # PIZARRA 1: GRAVITACIÓN (Renderizado dinámico si se hace clic para ver detalles)
         rect_box1.y = y_offset_pizarra + 75
         pygame.draw.rect(ventana, (18, 24, 38) if detalleFormula == 1 else (10, 12, 18), rect_box1)
         pygame.draw.rect(ventana, (52, 211, 153) if detalleFormula == 1 else (63, 63, 70), rect_box1, 1)
